@@ -540,7 +540,7 @@ export default function App() {
                   <iframe
                     key={activeFile + htmlContent.length}
                     srcDoc={htmlContent}
-                    sandbox="allow-scripts allow-same-origin"
+                    sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
                     title={activeFile}
                   />
                 )}
