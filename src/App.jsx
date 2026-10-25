@@ -1,6 +1,8 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
+const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || "")
+  .replace(/\/rest\/v1\/?$/, "")
+  .replace(/\/+$/, "");
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const BUCKET = "html-files";
 
@@ -26,7 +28,10 @@ const DB = {
         body: JSON.stringify({ limit: 100, offset: 0, prefix: "" }),
       }
     );
-    if (!res.ok) throw new Error("Failed to list files");
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || err.error || "Failed to list files");
+    }
     return res.json();
   },
 
@@ -59,13 +64,17 @@ const DB = {
 
   async deleteFile(name) {
     const res = await fetch(
-      `${SUPABASE_URL}/storage/v1/object/${BUCKET}/${name}`,
+      `${SUPABASE_URL}/storage/v1/object/${BUCKET}`,
       {
         method: "DELETE",
         headers: this._h(),
+        body: JSON.stringify({ prefixes: [name] }),
       }
     );
-    if (!res.ok) throw new Error("Delete failed");
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || err.error || "Delete failed");
+    }
     return res.json();
   },
 };
@@ -106,6 +115,11 @@ export default function App() {
   };
 
   const loadFiles = useCallback(async () => {
+    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+      setError("Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY in .env");
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
       setError(null);
@@ -164,20 +178,24 @@ export default function App() {
     }
   };
 
+  // Mobile tab: "files" | "preview"
+  const [mobileTab, setMobileTab] = useState("files");
+
   const deleteFile = async (name) => {
-    if (!confirm(`Delete "${name}"?`)) return;
+    if (!window.confirm(`Delete "${name}"?`)) return;
     try {
       await DB.deleteFile(name);
-      if (activeFile === name) { setActiveFile(null); setHtmlContent(""); }
+      if (activeFile === name) {
+        setActiveFile(null);
+        setHtmlContent("");
+        setMobileTab("files");
+      }
       await loadFiles();
       showToast(`"${name}" deleted`);
     } catch (e) {
       showToast(e.message, "error");
     }
   };
-
-  // Mobile tab: "files" | "preview"
-  const [mobileTab, setMobileTab] = useState("files");
 
   // When a file is opened on mobile, switch to preview tab
   const openFileMobile = async (name) => {
@@ -316,7 +334,8 @@ export default function App() {
           cursor: pointer; font-size: 14px; padding: 4px; border-radius: 4px;
           transition: opacity 0.15s, background 0.1s; flex-shrink: 0;
         }
-        .file-item:hover .delete-btn { opacity: 1; }
+        .file-item:hover .delete-btn,
+        .file-item.active .delete-btn { opacity: 1; }
         .delete-btn:hover { background: #ff5c5c18; }
 
         .empty-state {
@@ -337,6 +356,26 @@ export default function App() {
           font-size: 10px; font-family: var(--mono); color: var(--muted);
           background: #ffffff08; padding: 2px 8px; border-radius: 20px;
           letter-spacing: 0.06em; flex-shrink: 0;
+        }
+        .viewer-delete-btn {
+          margin-left: auto;
+          background: #ff5c5c14;
+          border: 1px solid #ff5c5c35;
+          color: var(--danger);
+          font-family: var(--mono);
+          font-size: 11px;
+          padding: 3px 8px;
+          border-radius: 5px;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          transition: background 0.15s, border-color 0.15s;
+          flex-shrink: 0;
+        }
+        .viewer-delete-btn:hover {
+          background: #ff5c5c28;
+          border-color: #ff5c5c60;
         }
         .viewer-frame { flex: 1; position: relative; overflow: hidden; }
         .viewer-frame iframe { width: 100%; height: 100%; border: none; background: #fff; }
@@ -530,6 +569,13 @@ export default function App() {
                 <div className="viewer-dot" />
                 <span className="viewer-filename">{activeFile}</span>
                 <span className="viewer-badge">live preview</span>
+                <button
+                  className="viewer-delete-btn"
+                  onClick={() => deleteFile(activeFile)}
+                  title={`Delete ${activeFile}`}
+                >
+                  ✕ Delete
+                </button>
               </div>
               <div className="viewer-frame">
                 {loadingContent ? (
