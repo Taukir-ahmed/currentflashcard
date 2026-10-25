@@ -77,6 +77,23 @@ const DB = {
     }
     return res.json();
   },
+
+  async downloadFile(name) {
+    const res = await fetch(
+      `${SUPABASE_URL}/storage/v1/object/${BUCKET}/${name}`,
+      { headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` } }
+    );
+    if (!res.ok) throw new Error("Failed to download file");
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  },
 };
 
 // ============================================================
@@ -192,6 +209,16 @@ export default function App() {
       }
       await loadFiles();
       showToast(`"${name}" deleted`);
+    } catch (e) {
+      showToast(e.message, "error");
+    }
+  };
+
+  const downloadFile = async (name) => {
+    try {
+      showToast(`Downloading "${name}"...`);
+      await DB.downloadFile(name);
+      showToast(`"${name}" downloaded`);
     } catch (e) {
       showToast(e.message, "error");
     }
@@ -329,13 +356,23 @@ export default function App() {
         }
         .file-item.active .file-name { color: var(--accent); }
         .file-info { font-size: 10px; font-family: var(--mono); color: var(--muted); margin-top: 1px; }
-        .delete-btn {
-          opacity: 0; background: none; border: none; color: var(--danger);
-          cursor: pointer; font-size: 14px; padding: 4px; border-radius: 4px;
-          transition: opacity 0.15s, background 0.1s; flex-shrink: 0;
+        .file-actions {
+          display: flex;
+          align-items: center;
+          gap: 2px;
+          flex-shrink: 0;
         }
-        .file-item:hover .delete-btn,
-        .file-item.active .delete-btn { opacity: 1; }
+        .action-btn {
+          opacity: 0; background: none; border: none;
+          cursor: pointer; padding: 4px; border-radius: 4px;
+          display: flex; align-items: center; justify-content: center;
+          transition: opacity 0.15s, background 0.1s, color 0.1s;
+          color: var(--muted);
+        }
+        .file-item:hover .action-btn,
+        .file-item.active .action-btn { opacity: 1; }
+        .download-btn:hover { color: var(--accent); background: #d4f06018; }
+        .delete-btn { color: var(--danger); font-size: 13px; }
         .delete-btn:hover { background: #ff5c5c18; }
 
         .empty-state {
@@ -357,21 +394,38 @@ export default function App() {
           background: #ffffff08; padding: 2px 8px; border-radius: 20px;
           letter-spacing: 0.06em; flex-shrink: 0;
         }
-        .viewer-delete-btn {
+        .viewer-actions {
           margin-left: auto;
-          background: #ff5c5c14;
-          border: 1px solid #ff5c5c35;
-          color: var(--danger);
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          flex-shrink: 0;
+        }
+        .viewer-btn {
           font-family: var(--mono);
           font-size: 11px;
-          padding: 3px 8px;
+          padding: 3px 9px;
           border-radius: 5px;
           cursor: pointer;
           display: flex;
           align-items: center;
-          gap: 4px;
-          transition: background 0.15s, border-color 0.15s;
+          gap: 5px;
+          transition: background 0.15s, border-color 0.15s, color 0.15s;
           flex-shrink: 0;
+        }
+        .viewer-download-btn {
+          background: var(--accent-dim);
+          border: 1px solid #d4f06040;
+          color: var(--accent);
+        }
+        .viewer-download-btn:hover {
+          background: #d4f06030;
+          border-color: var(--accent);
+        }
+        .viewer-delete-btn {
+          background: #ff5c5c14;
+          border: 1px solid #ff5c5c35;
+          color: var(--danger);
         }
         .viewer-delete-btn:hover {
           background: #ff5c5c28;
@@ -433,8 +487,8 @@ export default function App() {
           .viewer[data-active="false"] { display: none; }
           .viewer[data-active="true"]  { display: flex; }
 
-          /* make delete btn always visible on touch */
-          .delete-btn { opacity: 1 !important; }
+          /* make action buttons always visible on touch */
+          .action-btn, .delete-btn, .download-btn { opacity: 1 !important; }
 
           /* upload strip on mobile: horizontal */
           .sidebar-top { flex-direction: column; padding: 12px; gap: 10px; }
@@ -550,11 +604,24 @@ export default function App() {
                       {f.created_at ? ` · ${fmtDate(f.created_at)}` : ""}
                     </div>
                   </div>
-                  <button
-                    className="delete-btn"
-                    onClick={(e) => { e.stopPropagation(); deleteFile(f.name); }}
-                    title="Delete"
-                  >✕</button>
+                  <div className="file-actions">
+                    <button
+                      className="action-btn download-btn"
+                      onClick={(e) => { e.stopPropagation(); downloadFile(f.name); }}
+                      title={`Download ${f.name}`}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="7 10 12 15 17 10" />
+                        <line x1="12" y1="15" x2="12" y2="3" />
+                      </svg>
+                    </button>
+                    <button
+                      className="action-btn delete-btn"
+                      onClick={(e) => { e.stopPropagation(); deleteFile(f.name); }}
+                      title={`Delete ${f.name}`}
+                    >✕</button>
+                  </div>
                 </div>
               ))
             )}
@@ -569,13 +636,27 @@ export default function App() {
                 <div className="viewer-dot" />
                 <span className="viewer-filename">{activeFile}</span>
                 <span className="viewer-badge">live preview</span>
-                <button
-                  className="viewer-delete-btn"
-                  onClick={() => deleteFile(activeFile)}
-                  title={`Delete ${activeFile}`}
-                >
-                  ✕ Delete
-                </button>
+                <div className="viewer-actions">
+                  <button
+                    className="viewer-btn viewer-download-btn"
+                    onClick={() => downloadFile(activeFile)}
+                    title={`Download ${activeFile}`}
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                      <polyline points="7 10 12 15 17 10" />
+                      <line x1="12" y1="15" x2="12" y2="3" />
+                    </svg>
+                    Download
+                  </button>
+                  <button
+                    className="viewer-btn viewer-delete-btn"
+                    onClick={() => deleteFile(activeFile)}
+                    title={`Delete ${activeFile}`}
+                  >
+                    ✕ Delete
+                  </button>
+                </div>
               </div>
               <div className="viewer-frame">
                 {loadingContent ? (
